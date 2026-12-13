@@ -109,7 +109,10 @@ export class SliderItem extends LitElement {
             this._mc.add(
                 new Hammer.Pan({
                     threshold,
-                    direction: Hammer.DIRECTION_ALL,
+                    // Only a sideways drag moves the slider. A vertical swipe that starts on
+                    // the slider (page scroll, the iOS swipe-home gesture) must not change the
+                    // light: with DIRECTION_ALL it sent the minimum value (1%) to an off light.
+                    direction: Hammer.DIRECTION_HORIZONTAL,
                     enable: true,
                 })
             );
@@ -117,6 +120,10 @@ export class SliderItem extends LitElement {
             this._mc.add(new Hammer.Tap({ event: "singletap" }));
 
             let savedValue;
+            // value before the pan, as the card knew it (undefined when the light is off)
+            let valueBeforePan: number | undefined;
+            // whether a live preview has been sent to the card during this pan
+            let previewSent = false;
             let justBeforeMin = this.min + (this.max - this.min) / 100 
 
             let panstartPercentage = 0;
@@ -137,6 +144,7 @@ export class SliderItem extends LitElement {
             }
 
             const throttledChange = throttle((value) => {
+                previewSent = true;
                 this.dispatchEvent(
                     new CustomEvent("change", {
                         detail: {
@@ -148,6 +156,8 @@ export class SliderItem extends LitElement {
 
             this._mc.on("panstart", (e) => {
                 if (this.disabled) return;
+                valueBeforePan = this.value;
+                previewSent = false;
                 savedValue = this.value || this.min;
                 
                 // switch slider to display controlValue
@@ -159,7 +169,26 @@ export class SliderItem extends LitElement {
             this._mc.on("pancancel", () => {
                 if (this.disabled) return;
                 this.controlled = false;
-                this.value = savedValue;
+                this.value = valueBeforePan;
+                this.dispatchEvent(
+                    new CustomEvent("current-change", {
+                        detail: {
+                            value: undefined,
+                        },
+                    })
+                );
+                // The system took the touch over (e.g. an iOS edge gesture). Undo any live
+                // preview that already reached the light; 0 turns an off light back off.
+                if (previewSent) {
+                    previewSent = false;
+                    this.dispatchEvent(
+                        new CustomEvent("change", {
+                            detail: {
+                                value: valueBeforePan ?? 0,
+                            },
+                        })
+                    );
+                }
             });
             this._mc.on("panmove", (e) => {
                 if (this.disabled) return;
